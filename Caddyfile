@@ -1,0 +1,10 @@
+{$LOUPE_DOMAIN:localhost} {
+    encode zstd gzip
+
+    # Raise upload limit for multi-frame RAW10 .loupe archives
+    request_body {
+        max_size 256MB
+    }
+
+    reverse_proxy api:8080
+}

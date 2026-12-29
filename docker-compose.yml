@@ -1,0 +1,113 @@
+# Loupe Server — Open-Source Self-Hostable Stack
+#
+# Quick start (local disk storage — zero S3 setup):
+#   cp .env.example .env
+#   docker compose up -d
+#
+# Optional S3 / MinIO mode (used by Loupe Cloud & multi-node installs):
+#   STORAGE_DRIVER=s3 docker compose --profile minio up -d
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LOUPE_DOMAIN: ${LOUPE_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-loupe}
+      POSTGRES_USER: ${POSTGRES_USER:-loupe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-loupe} -d ${POSTGRES_DB:-loupe}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    image: ghcr.io/loupe/loupe-server:${LOUPE_VERSION:-latest}
+    # build: ./api   # Uncomment when developing locally
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-loupe}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-loupe}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      LOCAL_STORAGE_DIR: /data/captures
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-loupe-captures}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      # Hardware Identity — leave blank to use the built-in Loupe Factory CA public key
+      # (set only to override for local dev or custom-provisioned hardware)
+      FACTORY_CA_PUBKEY_B64: ${FACTORY_CA_PUBKEY_B64:-}
+      FACTORY_CA_PUBKEY_PEM: ${FACTORY_CA_PUBKEY_PEM:-}
+      # Optional Loupe Ops & Commerce module (false for self-hosted)
+      ENABLE_OPS_MODULE: ${ENABLE_OPS_MODULE:-false}
+      # Optional AI Feedback (leave blank for 100% offline/local operation)
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      # Optional SMTP for password resets / notifications
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@localhost}
+    volumes:
+      - capture_data:/data/captures
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    image: ghcr.io/loupe/loupe-worker:${LOUPE_VERSION:-latest}
+    # build: ../loupe-core   # Uncomment when developing locally
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-loupe}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-loupe}?sslmode=disable
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      LOCAL_STORAGE_DIR: /data/captures
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-loupe-captures}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+    volumes:
+      - capture_data:/data/captures
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Optional: Enable with `--profile minio` for S3-compatible object storage
+  minio:
+    image: minio/minio:latest
+    profiles: ["minio"]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-loupe-minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-change-me-in-env}
+    volumes:
+      - minio_data:/data
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pg_data:
+  capture_data:
+  minio_data:
