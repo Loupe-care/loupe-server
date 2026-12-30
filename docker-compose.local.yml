@@ -1,0 +1,17 @@
+# Local development & end-to-end smoke test override for docker-compose.yml
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build postgres api worker
+
+services:
+  api:
+    build: ./api
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  worker:
+    build: ../loupe-core
+    environment:
+      FACTORY_CA_PUBKEY_B64: ${FACTORY_CA_PUBKEY_B64:-}
+      FACTORY_CA_PUBKEY_PEM: ${FACTORY_CA_PUBKEY_PEM:-}
+      FACTORY_CA_PUB_PATH: ${FACTORY_CA_PUB_PATH:-}
