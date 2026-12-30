@@ -208,3 +208,71 @@ def test_lcal_v1_trailer_sha256_interop(factory_ca_keypair):
     verified = verify_loupe_archive(archive, ca_pub)
     assert verified.manifest["lcal_sha256"] == sha.hex()
     assert verified.frame_count == 2
+
+
+def test_result_artifact_download_and_isolation(
+    client: TestClient, app_core, factory_ca_keypair
+):
+    from loupe_api.db import AnalysisResult
+
+    ca_priv, _, _ = factory_ca_keypair
+    headers, dev, lcal_bytes = _setup_user_and_claimed_device(
+        client, ca_priv, serial="LOUPE-D2-000401"
+    )
+    archive = dev.build_loupe_archive(capture_counter=1, lcal_bytes=lcal_bytes)
+    up = client.post(
+        "/api/v1/captures",
+        headers=headers,
+        files={"file": ("c1.loupe", archive, "application/x-loupe")},
+    )
+    assert up.status_code == 201
+    capture_id = up.json()["capture"]["id"]
+    result_id = up.json()["analysis_result_id"]
+
+    # Seed a synthetic PNG artifact in storage and link it in analysis_results.artifacts_json
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake"
+    art_key = f"results/{capture_id}/xpol_rgb.png"
+    app_core.state.storage.put(art_key, png_bytes, content_type="image/png")
+
+    session = app_core.state.session_factory()
+    try:
+        ar = session.get(AnalysisResult, result_id)
+        if ar is None:
+            import uuid as _uuid
+
+            ar = session.get(AnalysisResult, _uuid.UUID(result_id))
+        assert ar is not None
+        ar.artifacts_json = {"xpol_rgb": art_key}
+        ar.status = "succeeded"
+        session.commit()
+    finally:
+        session.close()
+
+    # Owner gets 200 + image/png bytes
+    ok = client.get(
+        f"/api/v1/captures/{capture_id}/results/{result_id}/artifacts/xpol_rgb",
+        headers=headers,
+    )
+    assert ok.status_code == 200
+    assert ok.headers["content-type"].startswith("image/png")
+    assert ok.content == png_bytes
+
+    # Unknown artifact returns 404
+    missing = client.get(
+        f"/api/v1/captures/{capture_id}/results/{result_id}/artifacts/does_not_exist",
+        headers=headers,
+    )
+    assert missing.status_code == 404
+
+    # Another user gets 404 (cross-user isolation)
+    other = client.post(
+        "/api/v1/auth/register",
+        json={"email": "other_user@example.com", "password": "Password123!"},
+    )
+    assert other.status_code == 201
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    isolated = client.get(
+        f"/api/v1/captures/{capture_id}/results/{result_id}/artifacts/xpol_rgb",
+        headers=other_headers,
+    )
+    assert isolated.status_code == 404

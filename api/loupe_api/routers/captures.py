@@ -11,6 +11,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
     status,
 )
@@ -259,4 +260,51 @@ def get_capture_results(
     return CaptureResultsResponse(
         capture=CaptureResponse.model_validate(capture),
         results=[AnalysisResultResponse.model_validate(r) for r in results],
+    )
+
+
+@router.get("/captures/{capture_id}/results/{result_id}/artifacts/{artifact_name}")
+def get_result_artifact(
+    capture_id: uuid.UUID,
+    result_id: uuid.UUID,
+    artifact_name: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    capture = db.get(Capture, capture_id)
+    if capture is None or capture.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Capture not found",
+        )
+
+    result = db.get(AnalysisResult, result_id)
+    if result is None or result.capture_id != capture.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis result not found",
+        )
+
+    artifacts = result.artifacts_json or {}
+    storage_key = artifacts.get(artifact_name)
+    if not storage_key or not isinstance(storage_key, str):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Artifact not found",
+        )
+
+    storage = _get_storage(request)
+    try:
+        data = storage.get(storage_key)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Artifact not found",
+        ) from exc
+
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
     )
