@@ -40,7 +40,7 @@ services:
       retries: 10
 
   api:
-    image: ghcr.io/loupe/loupe-server:${LOUPE_VERSION:-latest}
+    image: ghcr.io/loupe-care/loupe-server:${LOUPE_VERSION:-latest}
     # build: ./api   # Uncomment when developing locally
     restart: unless-stopped
     environment:
@@ -74,7 +74,7 @@ services:
         condition: service_healthy
 
   worker:
-    image: ghcr.io/loupe/loupe-worker:${LOUPE_VERSION:-latest}
+    image: ghcr.io/loupe-care/loupe-worker:${LOUPE_VERSION:-latest}
     # build: ../loupe-core   # Uncomment when developing locally
     restart: unless-stopped
     environment:
@@ -85,6 +85,8 @@ services:
       S3_BUCKET: ${S3_BUCKET:-loupe-captures}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      FACTORY_CA_PUBKEY_B64: ${FACTORY_CA_PUBKEY_B64:-}
+      FACTORY_CA_PUBKEY_PEM: ${FACTORY_CA_PUBKEY_PEM:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
     volumes:
