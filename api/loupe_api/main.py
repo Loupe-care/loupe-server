@@ -56,6 +56,7 @@ def create_app(
     # Core open-source routers
     app.include_router(system.router)
     app.include_router(auth.router)
+    app.include_router(auth.web_router)
     app.include_router(devices.router)
     app.include_router(captures.router)
     app.include_router(ai.router)

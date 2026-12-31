@@ -181,15 +181,31 @@ def test_device_claim_rejects_forged_ca_and_bad_ecdsa_sig(
     assert "challenge signature" in res_bad_sig.json()["detail"].lower()
 
 
-def test_self_hosted_default_factory_ca_claim_and_capture_upload(tmp_path):
+def test_self_hosted_default_factory_ca_claim_and_capture_upload(tmp_path, monkeypatch):
     """Verify a zero-config self-hosted server (blank FACTORY_CA_PUBKEY_B64, as passed by
     docker-compose.yml) falls back to the built-in Loupe Factory CA public key to verify
     both live device claiming and signed `.loupe` capture uploads offline.
     """
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    import loupe_api.crypto as crypto_mod
     from loupe_api.config import Settings
     from loupe_api.db import Base, build_engine
     from loupe_api.main import create_app
     from loupe_api.storage import LocalStorageBackend
+
+    # Ephemeral test CA keypair monkeypatched onto DEFAULT_FACTORY_CA_PUBKEY_B64 so
+    # tests verify the blank-env fallback path without using the offline production key.
+    builtin_ca_priv = ed25519.Ed25519PrivateKey.generate()
+    builtin_ca_pub_raw = builtin_ca_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    monkeypatch.setattr(
+        crypto_mod,
+        "DEFAULT_FACTORY_CA_PUBKEY_B64",
+        base64.b64encode(builtin_ca_pub_raw).decode("ascii"),
+    )
 
     # Simulate docker-compose passing empty FACTORY_CA_PUBKEY_B64 / FACTORY_CA_PUBKEY_PEM
     settings = Settings(
@@ -209,8 +225,6 @@ def test_self_hosted_default_factory_ca_claim_and_capture_upload(tmp_path):
         storage=LocalStorageBackend(settings.local_storage_dir),
     )
 
-    # Matching dev Factory CA private key for DEFAULT_FACTORY_CA_PUBKEY_B64
-    builtin_ca_priv = ed25519.Ed25519PrivateKey.from_private_bytes(b"\x00" * 32)
     genuine_dev = make_device_crypto(builtin_ca_priv, serial="LOUPE-D2-000777")
     rogue_dev = make_device_crypto(
         ed25519.Ed25519PrivateKey.generate(), serial="LOUPE-D2-888888"

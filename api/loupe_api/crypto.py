@@ -22,11 +22,10 @@ AUTH_DOMAIN_PREFIX = b"LOUPE_AUTH_V1"
 # Default Factory Root CA key identifier referenced in `device_cert.json`.
 DEFAULT_FACTORY_CA_KEY_ID = "loupe-factory-ca-v1"
 
-# Built-in Factory Root CA Ed25519 public key (raw 32 bytes, base64).
-# Matches `DEFAULT_FACTORY_CA_PUBKEY` in `loupe-client-core/src/crypto.rs`
-# (currently the dev/placeholder key; replace with the real offline
-# `loupe-factory-ca-v1.pub` bytes before production release).
-DEFAULT_FACTORY_CA_PUBKEY_B64 = "O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik="
+# Official Loupe Factory Root CA Ed25519 public key (raw 32 bytes, base64),
+# matching `00_Production_Factory_CA_DO_NOT_COMMIT/loupe-factory-ca-v1.pub`,
+# `loupe-core/src/loupe_core/archive.py`, and `loupe-client-core/src/crypto.rs`.
+DEFAULT_FACTORY_CA_PUBKEY_B64 = "LvsbMP+58mOH06X7A70qv+819h1HtV5egekQmfKST6A="
 
 
 class CryptoVerificationError(ValueError):

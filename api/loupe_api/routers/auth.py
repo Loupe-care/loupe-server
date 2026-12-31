@@ -4,6 +4,7 @@ import hashlib
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -34,6 +35,137 @@ from loupe_api.security import (
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+web_router = APIRouter(tags=["auth-web"])
+
+
+@web_router.get("/reset-password", response_class=HTMLResponse)
+def reset_password_page() -> HTMLResponse:
+    return HTMLResponse(
+        content="""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Loupe — Reset Your Password</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #F5F4F0;
+      color: #191918;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: #FFFFFF;
+      border: 1px solid #DEDCD5;
+      border-radius: 12px;
+      padding: 28px;
+      box-shadow: 0 2px 12px rgba(25, 25, 24, 0.05);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 600; }
+    p { margin: 0 0 20px; color: #5E5D58; font-size: 0.92rem; line-height: 1.45; }
+    label { display: block; font-size: 0.82rem; font-weight: 500; margin-bottom: 6px; color: #3A3936; }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #C9C7BF;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 0.95rem;
+      background: #FAFAF8;
+      color: #191918;
+    }
+    button {
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      background: #191918;
+      color: #F5F4F0;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .msg {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      display: none;
+    }
+    .msg.ok { display: block; background: #ECF7F0; color: #175C36; border: 1px solid #B7E0C6; }
+    .msg.err { display: block; background: #FDF0EF; color: #8A2520; border: 1px solid #F0C4C1; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Reset Your Password</h1>
+    <p>Choose a new password for your Loupe account (at least 8 characters).</p>
+    <form id="reset-form">
+      <label for="new-password">New password</label>
+      <input id="new-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" />
+      <label for="confirm-password">Confirm password</label>
+      <input id="confirm-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" />
+      <button id="submit-btn" type="submit">Update Password</button>
+    </form>
+    <div id="status-msg" class="msg" role="status"></div>
+  </main>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const token = (params.get("token") || "").trim();
+    const form = document.getElementById("reset-form");
+    const msg = document.getElementById("status-msg");
+    const btn = document.getElementById("submit-btn");
+
+    function show(kind, text) {
+      msg.className = "msg " + kind;
+      msg.textContent = text;
+    }
+
+    if (!token) {
+      show("err", "Missing reset token. Please open the full link from your email.");
+      btn.disabled = true;
+    }
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const pw = document.getElementById("new-password").value;
+      const cf = document.getElementById("confirm-password").value;
+      if (pw !== cf) {
+        show("err", "Passwords do not match.");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/v1/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, new_password: pw }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          show("err", data.detail || "Reset link is invalid or expired.");
+          btn.disabled = false;
+          return;
+        }
+        show("ok", "Password updated. You can now sign in from the Loupe app.");
+        form.reset();
+      } catch (_err) {
+        show("err", "Network error. Please try again.");
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>"""
+    )
 
 
 @router.post(

@@ -174,3 +174,19 @@ def test_forgot_and_reset_password_single_use() -> None:
                 json={"email": "alice@example.com", "password": "NewPassword456!"},
             )
             assert new_login.status_code == 200
+
+
+def test_reset_password_web_page_and_factory_ca_key() -> None:
+    import base64
+    from loupe_api.crypto import DEFAULT_FACTORY_CA_PUBKEY_B64
+
+    assert len(base64.b64decode(DEFAULT_FACTORY_CA_PUBKEY_B64)) == 32
+    assert DEFAULT_FACTORY_CA_PUBKEY_B64 == "LvsbMP+58mOH06X7A70qv+819h1HtV5egekQmfKST6A="
+
+    cfg = _make_settings()
+    app = create_app(settings=cfg, engine=build_engine(cfg.database_url))
+    with TestClient(app) as client:
+        page = client.get("/reset-password?token=sample-token")
+        assert page.status_code == 200
+        assert "Reset Your Password" in page.text
+        assert "/api/v1/auth/reset-password" in page.text
