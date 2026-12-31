@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -75,6 +76,30 @@ def create_token_pair(user: User, settings: Settings) -> dict[str, Any]:
         "token_type": "bearer",
         "expires_in": int(access_delta.total_seconds()),
     }
+
+
+def create_password_reset_token(user: User, settings: Settings) -> str:
+    """Create a short-lived single-use JWT for password reset.
+
+    Embeds a truncated SHA-256 fingerprint of the current password hash so
+    changing the password automatically invalidates any previously issued token.
+    """
+    now = datetime.now(timezone.utc)
+    expires_delta = timedelta(minutes=settings.password_reset_expire_minutes)
+    pwd_fp = hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
+    payload: dict[str, Any] = {
+        "sub": str(user.id),
+        "type": "password_reset",
+        "pwd_fp": pwd_fp,
+        "jti": str(uuid.uuid4()),
+        "iat": int(now.timestamp()),
+        "exp": int((now + expires_delta).timestamp()),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_password_reset_token(token: str, settings: Settings) -> dict[str, Any]:
+    return decode_token(token, settings, expected_type="password_reset")
 
 
 def decode_token(token: str, settings: Settings, expected_type: str) -> dict[str, Any]:

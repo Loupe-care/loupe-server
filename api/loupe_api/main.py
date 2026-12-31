@@ -9,7 +9,7 @@ from sqlalchemy.engine import Engine
 
 from loupe_api.config import Settings, get_settings
 from loupe_api.db import Base, build_engine, build_session_factory
-from loupe_api.routers import auth, captures, devices, system
+from loupe_api.routers import ai, auth, captures, devices, system
 from loupe_api.storage import StorageBackend, build_storage_backend
 
 
@@ -58,6 +58,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(devices.router)
     app.include_router(captures.router)
+    app.include_router(ai.router)
 
     # Proprietary Loupe Ops & Commerce module (feature-flagged)
     if cfg.enable_ops_module:

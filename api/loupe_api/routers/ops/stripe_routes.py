@@ -4,12 +4,13 @@ import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from loupe_api.config import Settings
 from loupe_api.db import Order, OrderItem, RMA, User
+from loupe_api.mailer import send_order_confirmation_email
 from loupe_api.routers.ops.stripe_client import (
     StripeError,
     build_hardware_checkout_params,
@@ -91,6 +92,7 @@ def create_billing_portal(
 @router.post("/stripe/webhook")
 async def stripe_webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
@@ -115,8 +117,9 @@ async def stripe_webhook(
     event_type = event.get("type", "")
     obj = event.get("data", {}).get("object", {})
 
+    created_order: Order | None = None
     if event_type == "checkout.session.completed":
-        _handle_checkout_completed(db, obj)
+        created_order = _handle_checkout_completed(db, obj)
     elif event_type in (
         "customer.subscription.created",
         "customer.subscription.updated",
@@ -127,17 +130,29 @@ async def stripe_webhook(
         _handle_charge_refunded(db, obj)
 
     db.commit()
+
+    if created_order is not None and settings.email_enabled:
+        background_tasks.add_task(
+            send_order_confirmation_email,
+            settings,
+            to_email=created_order.customer_email,
+            order_id=str(created_order.id),
+            customer_name=created_order.customer_name,
+            currency=created_order.currency,
+            amount_total_cents=created_order.amount_total_cents,
+        )
+
     return {"received": True, "event_type": event_type}
 
 
-def _handle_checkout_completed(db: Session, session_obj: dict[str, Any]) -> None:
+def _handle_checkout_completed(db: Session, session_obj: dict[str, Any]) -> Order | None:
     checkout_id = session_obj.get("id")
     if checkout_id:
         existing = db.scalar(
             select(Order).where(Order.stripe_checkout_id == checkout_id)
         )
         if existing is not None:
-            return
+            return None
 
     customer_details = session_obj.get("customer_details") or {}
     shipping_details = session_obj.get("shipping_details") or {}
@@ -164,7 +179,7 @@ def _handle_checkout_completed(db: Session, session_obj: dict[str, Any]) -> None
 
     # Only create hardware orders for payment mode (or explicit sku)
     if session_obj.get("mode") == "subscription" and not metadata.get("sku"):
-        return
+        return None
 
     tax_ids = customer_details.get("tax_ids") or []
     vat_id = tax_ids[0].get("value") if tax_ids and isinstance(tax_ids[0], dict) else None
@@ -191,6 +206,7 @@ def _handle_checkout_completed(db: Session, session_obj: dict[str, Any]) -> None
     quantity = int(metadata.get("quantity") or 1)
     for _ in range(max(1, quantity)):
         db.add(OrderItem(order_id=order.id, sku=sku, quantity=1))
+    return order
 
 
 def _handle_subscription_event(

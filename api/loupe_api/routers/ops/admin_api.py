@@ -4,7 +4,7 @@ import csv
 import io
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -16,6 +16,7 @@ from loupe_api.crypto import (
     verify_device_certificate,
 )
 from loupe_api.db import Device, Order, OrderItem, RMA, User, utcnow
+from loupe_api.mailer import send_order_shipped_email
 from loupe_api.schemas import (
     CustomerLookupResponse,
     DeviceResponse,
@@ -260,8 +261,10 @@ def pack_order_scan_device(
 def ship_order(
     order_id: uuid.UUID,
     body: ShipOrderRequest,
+    background_tasks: BackgroundTasks,
     _admin: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
 ) -> OrderResponse:
     order = db.scalar(
         select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
@@ -289,6 +292,18 @@ def ship_order(
 
     db.commit()
     db.refresh(order)
+
+    if settings.email_enabled:
+        background_tasks.add_task(
+            send_order_shipped_email,
+            settings,
+            to_email=order.customer_email,
+            order_id=str(order.id),
+            carrier=body.carrier,
+            tracking_number=body.tracking_number,
+            customer_name=order.customer_name,
+        )
+
     return OrderResponse.model_validate(order)
 
 

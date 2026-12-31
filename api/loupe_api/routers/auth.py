@@ -1,23 +1,30 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from loupe_api.config import Settings
 from loupe_api.db import User
+from loupe_api.mailer import send_password_reset_email, send_welcome_email
 from loupe_api.schemas import (
     AuthResponse,
+    ForgotPasswordRequest,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
+    ResetPasswordRequest,
+    StatusMessageResponse,
     TokenPairResponse,
     UserResponse,
 )
 from loupe_api.security import (
+    create_password_reset_token,
     create_token_pair,
+    decode_password_reset_token,
     decode_token,
     get_app_settings,
     get_current_user,
@@ -34,6 +41,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 )
 def register(
     body: RegisterRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> AuthResponse:
@@ -60,6 +68,14 @@ def register(
     db.add(user)
     db.commit()
     db.refresh(user)
+
+    if settings.email_enabled:
+        background_tasks.add_task(
+            send_welcome_email,
+            settings,
+            to_email=user.email,
+            display_name=user.display_name,
+        )
 
     tokens = create_token_pair(user, settings)
     return AuthResponse(user=UserResponse.model_validate(user), **tokens)
@@ -106,6 +122,64 @@ def refresh(
         )
 
     return TokenPairResponse(**create_token_pair(user, settings))
+
+
+@router.post("/forgot-password", response_model=StatusMessageResponse)
+def forgot_password(
+    body: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> StatusMessageResponse:
+    normalized_email = body.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == normalized_email))
+    if user is not None and settings.email_enabled:
+        reset_token = create_password_reset_token(user, settings)
+        background_tasks.add_task(
+            send_password_reset_email,
+            settings,
+            to_email=user.email,
+            reset_token=reset_token,
+        )
+    # Always return identical 200 response to avoid account enumeration.
+    return StatusMessageResponse(
+        status="ok",
+        detail="If an account matches that email, a password reset link has been sent.",
+    )
+
+
+@router.post("/reset-password", response_model=StatusMessageResponse)
+def reset_password(
+    body: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> StatusMessageResponse:
+    payload = decode_password_reset_token(body.token, settings)
+    try:
+        user_id = uuid.UUID(payload["sub"])
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password reset token",
+        ) from exc
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password reset token",
+        )
+
+    current_fp = hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
+    if payload.get("pwd_fp") != current_fp:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Password reset token has already been used",
+        )
+
+    user.password_hash = hash_password(body.new_password)
+    db.commit()
+    return StatusMessageResponse(status="ok", detail="Password has been updated.")
 
 
 @router.get("/me", response_model=UserResponse)

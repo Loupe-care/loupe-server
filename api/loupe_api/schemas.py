@@ -73,6 +73,39 @@ class TokenPairResponse(BaseModel):
     expires_in: int
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class StatusMessageResponse(BaseModel):
+    status: str = "ok"
+    detail: str
+
+
+# ============================================================================
+# Stateless AI Feedback Gateway
+# ============================================================================
+
+
+class AiFeedbackRequest(BaseModel):
+    body_site_label: str | None = Field(default=None, max_length=120)
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    longitudinal_deltas: dict[str, Any] | None = None
+    user_question: str | None = Field(default=None, max_length=1000)
+
+
+class AiFeedbackResponse(BaseModel):
+    model: str
+    summary: str
+    disclaimer: str
+    stateless: bool = True
+
+
 # ============================================================================
 # Devices
 # ============================================================================

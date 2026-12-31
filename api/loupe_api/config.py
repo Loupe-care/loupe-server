@@ -61,12 +61,24 @@ class Settings(BaseSettings):
     ai_base_url: str = Field(default="", alias="AI_BASE_URL")
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
 
-    # Optional SMTP
+    # Optional SMTP / Postal HTTP API transactional email
+    postal_api_url: str = Field(default="", alias="POSTAL_API_URL")
+    postal_api_key: str = Field(default="", alias="POSTAL_API_KEY")
     smtp_host: str = Field(default="", alias="SMTP_HOST")
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
     smtp_user: str = Field(default="", alias="SMTP_USER")
     smtp_pass: str = Field(default="", alias="SMTP_PASS")
     smtp_from: str = Field(default="noreply@localhost", alias="SMTP_FROM")
+    smtp_use_tls: bool = Field(default=True, alias="SMTP_USE_TLS")
+
+    # Password reset
+    password_reset_expire_minutes: int = Field(
+        default=30, alias="PASSWORD_RESET_EXPIRE_MINUTES"
+    )
+
+    # Optional AI Feedback Gateway (OpenAI-compatible)
+    ai_model: str = Field(default="gpt-4o-mini", alias="AI_MODEL")
+    ai_timeout_seconds: float = Field(default=30.0, alias="AI_TIMEOUT_SECONDS")
 
     # Loupe Platform Ops & Commerce Module (proprietary / cloud-only)
     enable_ops_module: bool = Field(default=False, alias="ENABLE_OPS_MODULE")
@@ -95,6 +107,13 @@ class Settings(BaseSettings):
     @property
     def ai_feedback_enabled(self) -> bool:
         return bool(self.ai_base_url.strip())
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(
+            (self.postal_api_url.strip() and self.postal_api_key.strip())
+            or self.smtp_host.strip()
+        )
 
 
 @lru_cache
