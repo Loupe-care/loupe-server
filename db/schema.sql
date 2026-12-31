@@ -18,8 +18,35 @@ CREATE TABLE users (
     stripe_customer_id  TEXT UNIQUE,
     subscription_tier   TEXT NOT NULL DEFAULT 'free' CHECK (subscription_tier IN ('free', 'cloud_pro', 'ai_only')),
     subscription_status TEXT NOT NULL DEFAULT 'none',
+    totp_secret         TEXT,
+    totp_enabled        BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_backup_codes_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Optional WebAuthn / Passkey credentials per user
+CREATE TABLE user_passkeys (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id       TEXT NOT NULL UNIQUE,
+    public_key_b64      TEXT NOT NULL,
+    sign_count          BIGINT NOT NULL DEFAULT 0,
+    label               TEXT NOT NULL DEFAULT 'Passkey',
+    transports_json     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at        TIMESTAMPTZ
+);
+
+CREATE INDEX idx_user_passkeys_user ON user_passkeys(user_id);
+
+CREATE TABLE webauthn_challenges (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID REFERENCES users(id) ON DELETE CASCADE,
+    challenge_b64       TEXT NOT NULL UNIQUE,
+    purpose             TEXT NOT NULL CHECK (purpose IN ('register', 'authenticate')),
+    expires_at          TIMESTAMPTZ NOT NULL,
+    used_at             TIMESTAMPTZ
 );
 
 -- One user can own multiple physical Loupes (1:N).

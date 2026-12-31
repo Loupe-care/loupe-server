@@ -103,6 +103,9 @@ class Settings(BaseSettings):
         default="price_ai_only_monthly_usd", alias="STRIPE_AI_ONLY_PRICE_ID_USD"
     )
     app_base_url: str = Field(default="http://localhost:8080", alias="APP_BASE_URL")
+    webauthn_rp_id: str = Field(default="", alias="WEBAUTHN_RP_ID")
+    webauthn_rp_name: str = Field(default="Loupe", alias="WEBAUTHN_RP_NAME")
+    webauthn_origin: str = Field(default="", alias="WEBAUTHN_ORIGIN")
     cors_origins: str = Field(
         default=(
             "https://loupe.care,"

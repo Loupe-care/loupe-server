@@ -20,18 +20,41 @@ from loupe_api.db import (
     Order,
     RMA,
     User,
+    UserPasskey,
+    WebAuthnChallenge,
 )
 from loupe_api.mailer import send_password_reset_email, send_welcome_email
+from loupe_api.mfa import (
+    begin_passkey_authentication,
+    begin_passkey_registration,
+    confirm_totp_setup,
+    disable_totp,
+    finish_passkey_authentication,
+    finish_passkey_registration,
+    generate_totp_setup,
+    resolve_webauthn_rp,
+    verify_totp_or_backup,
+)
 from loupe_api.schemas import (
     AuthResponse,
     DeleteAccountRequest,
     ForgotPasswordRequest,
     LoginRequest,
+    MfaStatusResponse,
+    PasskeyLoginOptionsRequest,
+    PasskeyLoginVerifyRequest,
+    PasskeyOptionsResponse,
+    PasskeyRegisterVerifyRequest,
+    PasskeySummary,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
     StatusMessageResponse,
     TokenPairResponse,
+    TotpConfirmRequest,
+    TotpConfirmResponse,
+    TotpDisableRequest,
+    TotpSetupResponse,
     UserResponse,
 )
 
@@ -240,6 +263,21 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+
+    if user.totp_enabled:
+        if not body.totp_code or not body.totp_code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="MFA code required",
+                headers={"X-MFA-Required": "totp"},
+            )
+        if not verify_totp_or_backup(user, body.totp_code):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authenticator or backup code",
+                headers={"X-MFA-Required": "totp"},
+            )
+        db.commit()
 
     tokens = create_token_pair(user, settings)
     return AuthResponse(user=UserResponse.model_validate(user), **tokens)
@@ -507,6 +545,18 @@ def delete_my_account(
     for challenge in challenges:
         db.delete(challenge)
 
+    wa_challenges = db.scalars(
+        select(WebAuthnChallenge).where(WebAuthnChallenge.user_id == current_user.id)
+    ).all()
+    for wa_challenge in wa_challenges:
+        db.delete(wa_challenge)
+
+    passkeys = db.scalars(
+        select(UserPasskey).where(UserPasskey.user_id == current_user.id)
+    ).all()
+    for pk in passkeys:
+        db.delete(pk)
+
     db.delete(current_user)
     db.commit()
 
@@ -522,3 +572,173 @@ def delete_my_account(
         status="ok",
         detail="Account and associated captures have been permanently deleted.",
     )
+
+
+# ============================================================================
+# Optional TOTP (Authenticator App) & WebAuthn Passkeys
+# ============================================================================
+
+
+@router.get("/mfa/status", response_model=MfaStatusResponse)
+def mfa_status(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MfaStatusResponse:
+    passkeys = db.scalars(
+        select(UserPasskey)
+        .where(UserPasskey.user_id == current_user.id)
+        .order_by(UserPasskey.created_at.desc())
+    ).all()
+    return MfaStatusResponse(
+        totp_enabled=bool(current_user.totp_enabled),
+        backup_codes_remaining=len(current_user.totp_backup_codes_json or []),
+        passkeys=[PasskeySummary.model_validate(pk) for pk in passkeys],
+    )
+
+
+@router.post("/totp/setup", response_model=TotpSetupResponse)
+def totp_setup(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> TotpSetupResponse:
+    secret, otpauth_uri = generate_totp_setup(
+        current_user, issuer=settings.webauthn_rp_name or "Loupe"
+    )
+    db.commit()
+    return TotpSetupResponse(secret=secret, otpauth_uri=otpauth_uri)
+
+
+@router.post("/totp/confirm", response_model=TotpConfirmResponse)
+def totp_confirm(
+    body: TotpConfirmRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TotpConfirmResponse:
+    backup_codes = confirm_totp_setup(current_user, body.code)
+    db.commit()
+    return TotpConfirmResponse(backup_codes=backup_codes)
+
+
+@router.post("/totp/disable", response_model=StatusMessageResponse)
+def totp_disable(
+    body: TotpDisableRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StatusMessageResponse:
+    if not verify_password(body.password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password",
+        )
+    if current_user.totp_enabled and body.code is not None:
+        if not verify_totp_or_backup(current_user, body.code):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authenticator or backup code",
+            )
+    disable_totp(current_user)
+    db.commit()
+    return StatusMessageResponse(status="ok", detail="Authenticator OTP disabled.")
+
+
+@router.get("/passkeys", response_model=list[PasskeySummary])
+def list_passkeys(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[PasskeySummary]:
+    passkeys = db.scalars(
+        select(UserPasskey)
+        .where(UserPasskey.user_id == current_user.id)
+        .order_by(UserPasskey.created_at.desc())
+    ).all()
+    return [PasskeySummary.model_validate(pk) for pk in passkeys]
+
+
+@router.post("/passkeys/register/options", response_model=PasskeyOptionsResponse)
+def passkey_register_options(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> PasskeyOptionsResponse:
+    rp_id, rp_name, _ = resolve_webauthn_rp(request, settings)
+    challenge_id, options = begin_passkey_registration(
+        db, current_user, rp_id=rp_id, rp_name=rp_name
+    )
+    return PasskeyOptionsResponse(challenge_id=challenge_id, options=options)
+
+
+@router.post(
+    "/passkeys/register/verify",
+    response_model=PasskeySummary,
+    status_code=status.HTTP_201_CREATED,
+)
+def passkey_register_verify(
+    body: PasskeyRegisterVerifyRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> PasskeySummary:
+    rp_id, _, expected_origin = resolve_webauthn_rp(request, settings)
+    pk = finish_passkey_registration(
+        db,
+        current_user,
+        challenge_id=body.challenge_id,
+        credential=body.credential,
+        label=body.label,
+        rp_id=rp_id,
+        expected_origin=expected_origin,
+    )
+    return PasskeySummary.model_validate(pk)
+
+
+@router.delete("/passkeys/{passkey_id}", response_model=StatusMessageResponse)
+def delete_passkey(
+    passkey_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StatusMessageResponse:
+    pk = db.get(UserPasskey, passkey_id)
+    if pk is None or pk.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Passkey not found",
+        )
+    db.delete(pk)
+    db.commit()
+    return StatusMessageResponse(status="ok", detail="Passkey removed.")
+
+
+@router.post("/passkeys/login/options", response_model=PasskeyOptionsResponse)
+def passkey_login_options(
+    request: Request,
+    body: PasskeyLoginOptionsRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> PasskeyOptionsResponse:
+    rp_id, _, _ = resolve_webauthn_rp(request, settings)
+    challenge_id, options = begin_passkey_authentication(
+        db, email=body.email if body else None, rp_id=rp_id
+    )
+    return PasskeyOptionsResponse(challenge_id=challenge_id, options=options)
+
+
+@router.post("/passkeys/login/verify", response_model=AuthResponse)
+def passkey_login_verify(
+    body: PasskeyLoginVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> AuthResponse:
+    rp_id, _, expected_origin = resolve_webauthn_rp(request, settings)
+    user, _pk = finish_passkey_authentication(
+        db,
+        challenge_id=body.challenge_id,
+        credential=body.credential,
+        rp_id=rp_id,
+        expected_origin=expected_origin,
+    )
+    tokens = create_token_pair(user, settings)
+    return AuthResponse(user=UserResponse.model_validate(user), **tokens)

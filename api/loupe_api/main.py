@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.engine import Engine
 
 from loupe_api.config import Settings, get_settings
-from loupe_api.db import Base, build_engine, build_session_factory
+from loupe_api.db import Base, build_engine, build_session_factory, ensure_schema_migrations
 from loupe_api.routers import ai, auth, captures, devices, system
 from loupe_api.storage import StorageBackend, build_storage_backend
 
@@ -30,6 +30,7 @@ def create_app(
     async def lifespan(_app: FastAPI):
         if create_tables:
             Base.metadata.create_all(bind=db_engine)
+            ensure_schema_migrations(db_engine)
         yield
 
     app = FastAPI(

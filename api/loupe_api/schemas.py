@@ -40,6 +40,7 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    totp_code: str | None = Field(default=None, max_length=32)
 
 
 class RefreshRequest(BaseModel):
@@ -89,6 +90,61 @@ class StatusMessageResponse(BaseModel):
 
 class DeleteAccountRequest(BaseModel):
     password: str | None = Field(default=None, max_length=128)
+
+
+class TotpSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class TotpConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+class TotpConfirmResponse(BaseModel):
+    status: str = "ok"
+    totp_enabled: bool = True
+    backup_codes: list[str]
+
+
+class TotpDisableRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str | None = Field(default=None, max_length=32)
+
+
+class PasskeySummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    label: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class MfaStatusResponse(BaseModel):
+    totp_enabled: bool
+    backup_codes_remaining: int
+    passkeys: list[PasskeySummary]
+
+
+class PasskeyOptionsResponse(BaseModel):
+    challenge_id: uuid.UUID
+    options: dict[str, Any]
+
+
+class PasskeyRegisterVerifyRequest(BaseModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
+    label: str | None = Field(default=None, max_length=80)
+
+
+class PasskeyLoginOptionsRequest(BaseModel):
+    email: EmailStr | None = None
+
+
+class PasskeyLoginVerifyRequest(BaseModel):
+    challenge_id: uuid.UUID
+    credential: dict[str, Any]
 
 
 # ============================================================================

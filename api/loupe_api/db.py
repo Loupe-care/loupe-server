@@ -17,6 +17,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     create_engine,
+    inspect,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.engine import Engine
@@ -108,6 +110,11 @@ class User(Base):
     subscription_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="none"
     )
+    totp_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    totp_backup_codes_json: Mapped[list[str]] = mapped_column(
+        JSONType(), nullable=False, default=list
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
@@ -118,6 +125,57 @@ class User(Base):
     devices: Mapped[list[Device]] = relationship("Device", back_populates="owner")
     captures: Mapped[list[Capture]] = relationship("Capture", back_populates="user")
     body_sites: Mapped[list[BodySite]] = relationship("BodySite", back_populates="user")
+    passkeys: Mapped[list[UserPasskey]] = relationship(
+        "UserPasskey", back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserPasskey(Base):
+    __tablename__ = "user_passkeys"
+    __table_args__ = (Index("idx_user_passkeys_user", "user_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    credential_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    public_key_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    sign_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    label: Mapped[str] = mapped_column(Text, nullable=False, default="Passkey")
+    transports_json: Mapped[list[str]] = mapped_column(
+        JSONType(), nullable=False, default=list
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    user: Mapped[User] = relationship("User", back_populates="passkeys")
+
+
+class WebAuthnChallenge(Base):
+    __tablename__ = "webauthn_challenges"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('register', 'authenticate')",
+            name="ck_webauthn_challenges_purpose",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    challenge_b64: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class Device(Base):
@@ -446,3 +504,32 @@ def build_engine(database_url: str) -> Engine:
 
 def build_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+
+
+def ensure_schema_migrations(engine: Engine) -> None:
+    """Apply additive idempotent column migrations for existing databases."""
+    insp = inspect(engine)
+    if not insp.has_table("users"):
+        return
+    existing_cols = {c["name"] for c in insp.get_columns("users")}
+    is_pg = engine.dialect.name == "postgresql"
+    stmts: list[str] = []
+    if "totp_secret" not in existing_cols:
+        stmts.append("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+    if "totp_enabled" not in existing_cols:
+        stmts.append(
+            "ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+        )
+    if "totp_backup_codes_json" not in existing_cols:
+        if is_pg:
+            stmts.append(
+                "ALTER TABLE users ADD COLUMN totp_backup_codes_json JSONB NOT NULL DEFAULT '[]'::jsonb"
+            )
+        else:
+            stmts.append(
+                "ALTER TABLE users ADD COLUMN totp_backup_codes_json JSON NOT NULL DEFAULT '[]'"
+            )
+    if stmts:
+        with engine.begin() as conn:
+            for stmt in stmts:
+                conn.execute(text(stmt))
