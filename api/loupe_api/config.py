@@ -103,6 +103,26 @@ class Settings(BaseSettings):
         default="price_ai_only_monthly_usd", alias="STRIPE_AI_ONLY_PRICE_ID_USD"
     )
     app_base_url: str = Field(default="http://localhost:8080", alias="APP_BASE_URL")
+    cors_origins: str = Field(
+        default=(
+            "https://loupe.care,"
+            "https://www.loupe.care,"
+            "https://cloud.loupe.care,"
+            "tauri://localhost,"
+            "http://tauri.localhost,"
+            "https://tauri.localhost,"
+            "http://localhost:5173,"
+            "http://127.0.0.1:5173,"
+            "http://localhost:1420,"
+            "http://127.0.0.1:1420"
+        ),
+        alias="CORS_ORIGINS",
+    )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return origins or ["https://loupe.care", "https://cloud.loupe.care"]
 
     @property
     def ai_feedback_enabled(self) -> bool:

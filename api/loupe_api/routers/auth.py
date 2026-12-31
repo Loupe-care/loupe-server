@@ -1,18 +1,30 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
+import logging
 import uuid
+from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from loupe_api.config import Settings
-from loupe_api.db import User
+from loupe_api.db import (
+    BodySite,
+    Capture,
+    Device,
+    DeviceChallenge,
+    Order,
+    RMA,
+    User,
+)
 from loupe_api.mailer import send_password_reset_email, send_welcome_email
 from loupe_api.schemas import (
     AuthResponse,
+    DeleteAccountRequest,
     ForgotPasswordRequest,
     LoginRequest,
     RefreshRequest,
@@ -22,6 +34,8 @@ from loupe_api.schemas import (
     TokenPairResponse,
     UserResponse,
 )
+
+logger = logging.getLogger(__name__)
 from loupe_api.security import (
     create_password_reset_token,
     create_token_pair,
@@ -317,3 +331,194 @@ def reset_password(
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse.model_validate(current_user)
+
+
+@router.get("/me/export")
+def export_my_data(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """GDPR Article 20 portable export of the authenticated user's account data."""
+    devices = db.scalars(
+        select(Device)
+        .where(Device.owner_user_id == current_user.id)
+        .order_by(Device.created_at.asc())
+    ).all()
+    body_sites = db.scalars(
+        select(BodySite)
+        .where(BodySite.user_id == current_user.id)
+        .order_by(BodySite.created_at.asc())
+    ).all()
+    captures = db.scalars(
+        select(Capture)
+        .options(selectinload(Capture.analysis_results))
+        .where(Capture.user_id == current_user.id)
+        .order_by(Capture.captured_at_utc.asc())
+    ).all()
+    orders = db.scalars(
+        select(Order)
+        .where(Order.user_id == current_user.id)
+        .order_by(Order.created_at.asc())
+    ).all()
+
+    payload: dict[str, Any] = {
+        "exported_at_utc": datetime.now(timezone.utc).isoformat(),
+        "user": UserResponse.model_validate(current_user).model_dump(mode="json"),
+        "devices": [
+            {
+                "id": str(d.id),
+                "serial_number": d.serial_number,
+                "hw_rev": d.hw_rev,
+                "nickname": d.nickname,
+                "firmware_version": d.firmware_version,
+                "claimed_at": d.claimed_at.isoformat() if d.claimed_at else None,
+            }
+            for d in devices
+        ],
+        "body_sites": [
+            {
+                "id": str(s.id),
+                "label": s.label,
+                "notes": s.notes,
+                "created_at": s.created_at.isoformat(),
+            }
+            for s in body_sites
+        ],
+        "captures": [
+            {
+                "id": str(c.id),
+                "device_id": str(c.device_id),
+                "body_site_id": str(c.body_site_id) if c.body_site_id else None,
+                "capture_counter": c.capture_counter,
+                "captured_at_utc": c.captured_at_utc.isoformat(),
+                "archive_size_bytes": c.archive_size_bytes,
+                "archive_sha256": c.archive_sha256,
+                "signature_verified": c.signature_verified,
+                "telemetry": c.telemetry_json,
+                "analysis_results": [
+                    {
+                        "id": str(r.id),
+                        "pipeline_kind": r.pipeline_kind,
+                        "pipeline_version": r.pipeline_version,
+                        "status": r.status,
+                        "metrics": r.metrics_json,
+                        "ai_feedback_md": r.ai_feedback_md,
+                        "created_at": r.created_at.isoformat(),
+                        "completed_at": (
+                            r.completed_at.isoformat() if r.completed_at else None
+                        ),
+                    }
+                    for r in c.analysis_results
+                ],
+            }
+            for c in captures
+        ],
+        "orders": [
+            {
+                "id": str(o.id),
+                "status": o.status,
+                "currency": o.currency,
+                "amount_total_cents": o.amount_total_cents,
+                "carrier": o.carrier,
+                "tracking_number": o.tracking_number,
+                "created_at": o.created_at.isoformat(),
+            }
+            for o in orders
+        ],
+    }
+
+    return JSONResponse(
+        content=payload,
+        headers={
+            "Content-Disposition": 'attachment; filename="loupe-account-export.json"'
+        },
+    )
+
+
+@router.delete("/me", response_model=StatusMessageResponse)
+def delete_my_account(
+    request: Request,
+    body: DeleteAccountRequest | None = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StatusMessageResponse:
+    """Permanently delete the authenticated user's account, captures, and stored blobs."""
+    if body is not None and body.password is not None:
+        if not verify_password(body.password, current_user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid password",
+            )
+
+    rmas = db.scalars(select(RMA).where(RMA.user_id == current_user.id)).all()
+    open_rmas = [
+        r for r in rmas if r.status not in ("refunded", "replaced", "rejected")
+    ]
+    if open_rmas:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete account while an RMA is still open. Contact support@loupe.care.",
+        )
+
+    captures = db.scalars(
+        select(Capture)
+        .options(selectinload(Capture.analysis_results))
+        .where(Capture.user_id == current_user.id)
+    ).all()
+    storage_keys: list[str] = []
+    for capture in captures:
+        if capture.archive_storage_key:
+            storage_keys.append(capture.archive_storage_key)
+        for result in capture.analysis_results:
+            if isinstance(result.artifacts_json, dict):
+                for val in result.artifacts_json.values():
+                    if isinstance(val, str) and val:
+                        storage_keys.append(val)
+
+    # Unclaim owned hardware devices so they can be re-claimed cleanly
+    devices = db.scalars(
+        select(Device).where(Device.owner_user_id == current_user.id)
+    ).all()
+    for device in devices:
+        device.owner_user_id = None
+        device.claimed_at = None
+        device.nickname = None
+
+    # Detach commercial order records (accounting retention)
+    orders = db.scalars(select(Order).where(Order.user_id == current_user.id)).all()
+    for order in orders:
+        order.user_id = None
+
+    for rma in rmas:
+        db.delete(rma)
+
+    for capture in captures:
+        db.delete(capture)
+
+    body_sites = db.scalars(
+        select(BodySite).where(BodySite.user_id == current_user.id)
+    ).all()
+    for site in body_sites:
+        db.delete(site)
+
+    challenges = db.scalars(
+        select(DeviceChallenge).where(DeviceChallenge.user_id == current_user.id)
+    ).all()
+    for challenge in challenges:
+        db.delete(challenge)
+
+    db.delete(current_user)
+    db.commit()
+
+    storage = getattr(request.app.state, "storage", None)
+    if storage is not None:
+        for key in storage_keys:
+            try:
+                storage.delete(key)
+            except Exception:
+                logger.warning("Failed to delete storage object %s", key, exc_info=True)
+
+    return StatusMessageResponse(
+        status="ok",
+        detail="Account and associated captures have been permanently deleted.",
+    )

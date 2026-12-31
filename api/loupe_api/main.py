@@ -45,10 +45,11 @@ def create_app(
     app.state.storage = storage_backend
     app.state.factory_ca_pubkey = factory_ca_pubkey
 
+    cors_origins = cfg.cors_origin_list
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
+        allow_origins=cors_origins,
+        allow_credentials="*" not in cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )

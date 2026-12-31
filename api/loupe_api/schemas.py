@@ -87,6 +87,10 @@ class StatusMessageResponse(BaseModel):
     detail: str
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str | None = Field(default=None, max_length=128)
+
+
 # ============================================================================
 # Stateless AI Feedback Gateway
 # ============================================================================
