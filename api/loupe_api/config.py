@@ -3,10 +3,12 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from loupe_api.crypto import DEFAULT_FACTORY_CA_PUBKEY_B64
+
+INSECURE_DEFAULT_JWT_SECRET = "dev-insecure-jwt-secret-change-in-production-32bytes"
 
 
 class Settings(BaseSettings):
@@ -18,6 +20,7 @@ class Settings(BaseSettings):
 
     server_version: str = "1.0.0"
     loupe_core_version: str = "1.0.0"
+    loupe_env: str = Field(default="development", alias="LOUPE_ENV")
 
     # Database
     database_url: str = Field(
@@ -27,13 +30,24 @@ class Settings(BaseSettings):
 
     # Auth / JWT
     jwt_secret: str = Field(
-        default="dev-insecure-jwt-secret-change-in-production-32bytes",
+        default=INSECURE_DEFAULT_JWT_SECRET,
         alias="JWT_SECRET",
     )
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
     registration_open: bool = Field(default=True, alias="REGISTRATION_OPEN")
+
+    # Upload / Rate-limiting guards
+    max_upload_bytes: int = Field(
+        default=128 * 1024 * 1024, alias="MAX_UPLOAD_BYTES"
+    )
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    rate_limit_window_seconds: int = Field(
+        default=60, alias="RATE_LIMIT_WINDOW_SECONDS"
+    )
+    rate_limit_auth_max: int = Field(default=10, alias="RATE_LIMIT_AUTH_MAX")
+    rate_limit_ai_max: int = Field(default=20, alias="RATE_LIMIT_AI_MAX")
 
     # Hardware Identity — Loupe Factory Root CA (Ed25519 public key).
     # Defaults to the built-in public key so self-hosted servers verify genuine
@@ -99,6 +113,17 @@ class Settings(BaseSettings):
         ),
         alias="CORS_ORIGINS",
     )
+
+    @model_validator(mode="after")
+    def _validate_production_secrets(self) -> "Settings":
+        if self.loupe_env.strip().lower() in {"production", "prod"}:
+            secret = self.jwt_secret.strip()
+            if not secret or secret == INSECURE_DEFAULT_JWT_SECRET or len(secret) < 32:
+                raise ValueError(
+                    "JWT_SECRET must be set to a strong secret (>= 32 characters) "
+                    "and must not use the default value when LOUPE_ENV=production"
+                )
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

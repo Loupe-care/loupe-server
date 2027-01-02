@@ -9,6 +9,7 @@ from sqlalchemy.engine import Engine
 
 from loupe_api.config import Settings, get_settings
 from loupe_api.db import Base, build_engine, build_session_factory, ensure_schema_migrations
+from loupe_api.ratelimit import InMemoryRateLimiter
 from loupe_api.routers import ai, auth, captures, devices, system
 from loupe_api.storage import StorageBackend, build_storage_backend
 
@@ -45,6 +46,7 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.storage = storage_backend
     app.state.factory_ca_pubkey = factory_ca_pubkey
+    app.state.rate_limiter = InMemoryRateLimiter()
 
     cors_origins = cfg.cors_origin_list
     app.add_middleware(

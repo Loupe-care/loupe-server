@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 AUTH_DOMAIN_PREFIX = b"LOUPE_AUTH_V1"
+MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024
 
 # Default Factory Root CA key identifier referenced in `device_cert.json`.
 DEFAULT_FACTORY_CA_KEY_ID = "loupe-factory-ca-v1"
@@ -185,12 +186,35 @@ class VerifiedLoupeArchive:
     frame_count: int
 
 
-def _open_tar_bytes(archive_bytes: bytes) -> tarfile.TarFile:
+def _open_tar_bytes(
+    archive_bytes: bytes,
+    *,
+    max_decompressed_bytes: int | None = None,
+) -> tarfile.TarFile:
     """Open an uncompressed, gzip, or zstd-compressed .loupe tar archive."""
+    limit = (
+        MAX_DECOMPRESSED_BYTES
+        if max_decompressed_bytes is None
+        else max_decompressed_bytes
+    )
     if archive_bytes[:4] == ZSTD_MAGIC:
         dctx = zstd.ZstdDecompressor()
+        chunks: list[bytes] = []
+        total = 0
+        chunk_size = 1024 * 1024
         with dctx.stream_reader(io.BytesIO(archive_bytes)) as reader:
-            decompressed = reader.read()
+            while True:
+                to_read = min(chunk_size, limit - total + 1)
+                chunk = reader.read(to_read)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise CryptoVerificationError(
+                        f"Decompressed .loupe archive exceeds maximum allowed size of {limit} bytes"
+                    )
+                chunks.append(chunk)
+        decompressed = b"".join(chunks)
         return tarfile.open(fileobj=io.BytesIO(decompressed), mode="r:")
     return tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:*")
 
@@ -203,7 +227,10 @@ def _safe_member_name(name: str) -> str:
 
 
 def verify_loupe_archive(
-    archive_bytes: bytes, factory_ca_pubkey: ed25519.Ed25519PublicKey
+    archive_bytes: bytes,
+    factory_ca_pubkey: ed25519.Ed25519PublicKey,
+    *,
+    max_decompressed_bytes: int | None = None,
 ) -> VerifiedLoupeArchive:
     """Perform the full 3-step offline cryptographic verification of a `.loupe` archive:
     1. Verify `device_cert.json` signature against Factory CA Ed25519 public key.
@@ -214,19 +241,32 @@ def verify_loupe_archive(
     if not archive_bytes:
         raise CryptoVerificationError("Empty archive")
 
+    limit = (
+        MAX_DECOMPRESSED_BYTES
+        if max_decompressed_bytes is None
+        else max_decompressed_bytes
+    )
+
     archive_sha256 = hashlib.sha256(archive_bytes).hexdigest()
     archive_size_bytes = len(archive_bytes)
 
     members_data: dict[str, bytes] = {}
+    extracted_total = 0
     try:
-        with _open_tar_bytes(archive_bytes) as tf:
+        with _open_tar_bytes(archive_bytes, max_decompressed_bytes=limit) as tf:
             for member in tf.getmembers():
                 if not member.isfile():
                     continue
                 norm_name = _safe_member_name(member.name)
                 extracted = tf.extractfile(member)
                 if extracted is not None:
-                    members_data[norm_name] = extracted.read()
+                    data = extracted.read(limit - extracted_total + 1)
+                    extracted_total += len(data)
+                    if extracted_total > limit:
+                        raise CryptoVerificationError(
+                            f"Decompressed .loupe archive exceeds maximum allowed size of {limit} bytes"
+                        )
+                    members_data[norm_name] = data
     except CryptoVerificationError:
         raise
     except Exception as exc:

@@ -30,6 +30,11 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def password_fingerprint(password_hash: str) -> str:
+    """Return a short SHA-256 fingerprint of the stored password hash."""
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+
+
 def create_token(
     *,
     user_id: uuid.UUID,
@@ -38,6 +43,7 @@ def create_token(
     secret: str,
     algorithm: str,
     expires_delta: timedelta,
+    extra_claims: dict[str, Any] | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
@@ -48,6 +54,8 @@ def create_token(
         "iat": int(now.timestamp()),
         "exp": int((now + expires_delta).timestamp()),
     }
+    if extra_claims:
+        payload.update(extra_claims)
     return jwt.encode(payload, secret, algorithm=algorithm)
 
 
@@ -69,6 +77,7 @@ def create_token_pair(user: User, settings: Settings) -> dict[str, Any]:
         secret=settings.jwt_secret,
         algorithm=settings.jwt_algorithm,
         expires_delta=refresh_delta,
+        extra_claims={"pwd_fp": password_fingerprint(user.password_hash)},
     )
     return {
         "access_token": access_token,
@@ -86,7 +95,7 @@ def create_password_reset_token(user: User, settings: Settings) -> str:
     """
     now = datetime.now(timezone.utc)
     expires_delta = timedelta(minutes=settings.password_reset_expire_minutes)
-    pwd_fp = hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
+    pwd_fp = password_fingerprint(user.password_hash)
     payload: dict[str, Any] = {
         "sub": str(user.id),
         "type": "password_reset",

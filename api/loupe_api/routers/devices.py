@@ -137,6 +137,13 @@ def claim_device(
     now = utcnow()
 
     if device is not None:
+        cert_pubkey = str(body.device_cert["pubkey_b64"])
+        cert_mcu_uid = str(body.device_cert["mcu_uid_sha256"])
+        if device.pubkey_b64 != cert_pubkey or device.mcu_uid_sha256 != cert_mcu_uid:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Device certificate identity does not match registered hardware record",
+            )
         if device.owner_user_id is not None and device.owner_user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

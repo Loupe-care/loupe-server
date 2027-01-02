@@ -115,7 +115,22 @@ async def upload_capture(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> CaptureUploadResponse:
-    archive_bytes = await file.read()
+    max_bytes = settings.max_upload_bytes
+    chunks: list[bytes] = []
+    total_read = 0
+    chunk_size = 1024 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload exceeds maximum allowed size of {max_bytes} bytes",
+            )
+        chunks.append(chunk)
+    archive_bytes = b"".join(chunks)
     factory_ca_pubkey = _get_factory_ca_pubkey(request, settings)
 
     try:

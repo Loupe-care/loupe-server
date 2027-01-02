@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from loupe_api.config import Settings
 from loupe_api.db import User
+from loupe_api.ratelimit import rate_limit
 from loupe_api.schemas import AiFeedbackRequest, AiFeedbackResponse
 from loupe_api.security import get_app_settings, get_current_user
 
@@ -56,7 +57,11 @@ def _sanitize_metrics(data: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
-@router.post("/feedback", response_model=AiFeedbackResponse)
+@router.post(
+    "/feedback",
+    response_model=AiFeedbackResponse,
+    dependencies=[Depends(rate_limit("ai:feedback", bucket="ai"))],
+)
 def generate_ai_feedback(
     body: AiFeedbackRequest,
     x_ai_api_key: str | None = Header(default=None, alias="X-AI-Api-Key"),

@@ -103,18 +103,19 @@ def disable_totp(user: User) -> None:
 
 
 def resolve_webauthn_rp(request: Request, settings: Settings) -> tuple[str, str, str]:
-    """Resolve (rp_id, rp_name, expected_origin) from settings or request headers."""
-    origin_hdr = (request.headers.get("origin") or "").strip().rstrip("/")
-    app_base = settings.app_base_url.strip().rstrip("/")
+    """Resolve (rp_id, rp_name, expected_origin) strictly from server configuration.
 
+    Never trusts caller-supplied Origin/Host headers when WEBAUTHN_ORIGIN or
+    WEBAUTHN_RP_ID are unset; derives from settings.app_base_url instead.
+    """
     if settings.webauthn_origin.strip():
         expected_origin = settings.webauthn_origin.strip().rstrip("/")
-    elif origin_hdr:
-        expected_origin = origin_hdr
-    elif app_base:
-        expected_origin = app_base
     else:
-        expected_origin = f"{request.url.scheme}://{request.url.netloc}"
+        parsed_base = urlparse(settings.app_base_url.strip())
+        if parsed_base.scheme and parsed_base.netloc:
+            expected_origin = f"{parsed_base.scheme}://{parsed_base.netloc}"
+        else:
+            expected_origin = "http://localhost:8080"
 
     parsed_origin = urlparse(expected_origin)
     if settings.webauthn_rp_id.strip():
@@ -122,7 +123,7 @@ def resolve_webauthn_rp(request: Request, settings: Settings) -> tuple[str, str,
     elif parsed_origin.hostname:
         rp_id = parsed_origin.hostname
     else:
-        rp_id = request.url.hostname or "localhost"
+        rp_id = "localhost"
 
     rp_name = settings.webauthn_rp_name.strip() or "Loupe"
     return rp_id, rp_name, expected_origin

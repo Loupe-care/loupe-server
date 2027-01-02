@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import hashlib
+import hmac
 import logging
 import uuid
 from typing import Any
@@ -57,6 +57,7 @@ from loupe_api.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+from loupe_api.ratelimit import rate_limit
 from loupe_api.security import (
     create_password_reset_token,
     create_token_pair,
@@ -66,6 +67,7 @@ from loupe_api.security import (
     get_current_user,
     get_db,
     hash_password,
+    password_fingerprint,
     verify_password,
 )
 
@@ -204,7 +206,10 @@ def reset_password_page() -> HTMLResponse:
 
 
 @router.post(
-    "/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("auth:register"))],
 )
 def register(
     body: RegisterRequest,
@@ -248,7 +253,11 @@ def register(
     return AuthResponse(user=UserResponse.model_validate(user), **tokens)
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post(
+    "/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit("auth:login"))],
+)
 def login(
     body: LoginRequest,
     db: Session = Depends(get_db),
@@ -303,10 +312,22 @@ def refresh(
             detail="User not found",
         )
 
+    expected_fp = password_fingerprint(user.password_hash)
+    token_fp = str(payload.get("pwd_fp") or "")
+    if not token_fp or not hmac.compare_digest(token_fp, expected_fp):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been invalidated",
+        )
+
     return TokenPairResponse(**create_token_pair(user, settings))
 
 
-@router.post("/forgot-password", response_model=StatusMessageResponse)
+@router.post(
+    "/forgot-password",
+    response_model=StatusMessageResponse,
+    dependencies=[Depends(rate_limit("auth:forgot-password"))],
+)
 def forgot_password(
     body: ForgotPasswordRequest,
     background_tasks: BackgroundTasks,
@@ -352,8 +373,8 @@ def reset_password(
             detail="Invalid password reset token",
         )
 
-    current_fp = hashlib.sha256(user.password_hash.encode("utf-8")).hexdigest()[:16]
-    if payload.get("pwd_fp") != current_fp:
+    current_fp = password_fingerprint(user.password_hash)
+    if not hmac.compare_digest(str(payload.get("pwd_fp") or ""), current_fp):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Password reset token has already been used",
@@ -461,17 +482,16 @@ def export_my_data(
 @router.delete("/me", response_model=StatusMessageResponse)
 def delete_my_account(
     request: Request,
-    body: DeleteAccountRequest | None = Body(default=None),
+    body: DeleteAccountRequest = Body(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StatusMessageResponse:
     """Permanently delete the authenticated user's account, captures, and stored blobs."""
-    if body is not None and body.password is not None:
-        if not verify_password(body.password, current_user.password_hash):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid password",
-            )
+    if not body.password or not verify_password(body.password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password",
+        )
 
     for hook in getattr(request.app.state, "account_pre_delete_hooks", ()):
         hook(db, current_user.id)
@@ -582,7 +602,11 @@ def totp_setup(
     return TotpSetupResponse(secret=secret, otpauth_uri=otpauth_uri)
 
 
-@router.post("/totp/confirm", response_model=TotpConfirmResponse)
+@router.post(
+    "/totp/confirm",
+    response_model=TotpConfirmResponse,
+    dependencies=[Depends(rate_limit("auth:totp-confirm"))],
+)
 def totp_confirm(
     body: TotpConfirmRequest,
     current_user: User = Depends(get_current_user),
@@ -604,7 +628,12 @@ def totp_disable(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid password",
         )
-    if current_user.totp_enabled and body.code is not None:
+    if current_user.totp_enabled:
+        if not body.code or not body.code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authenticator or backup code is required",
+            )
         if not verify_totp_or_backup(current_user, body.code):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

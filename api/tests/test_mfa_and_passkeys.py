@@ -105,11 +105,19 @@ def test_totp_setup_confirm_login_backup_and_disable(client: TestClient):
     )
     assert bad_dis.status_code == 401
 
-    # Disable TOTP succeeds and password-only login works again
-    dis = client.post(
+    # Disable TOTP without code fails when TOTP is enabled
+    missing_code_dis = client.post(
         "/api/v1/auth/totp/disable",
         headers=headers,
         json={"password": "StrongPassword123!"},
+    )
+    assert missing_code_dis.status_code == 401
+
+    # Disable TOTP with valid password + TOTP code succeeds and password-only login works again
+    dis = client.post(
+        "/api/v1/auth/totp/disable",
+        headers=headers,
+        json={"password": "StrongPassword123!", "code": pyotp.TOTP(secret).now()},
     )
     assert dis.status_code == 200
     pw_only = client.post(
@@ -122,18 +130,14 @@ def test_totp_setup_confirm_login_backup_and_disable(client: TestClient):
 def test_passkey_registration_login_and_delete(client: TestClient, monkeypatch):
     _, headers = _register_user(client, "passkey@example.com")
 
-    # Request registration options
+    # Request registration options (caller Origin header is ignored; rp.id comes from app_base_url)
     reg_opts = client.post(
         "/api/v1/auth/passkeys/register/options",
-        headers=headers,
-        headers_extra=None,
-    ) if False else client.post(
-        "/api/v1/auth/passkeys/register/options",
-        headers={**headers, "Origin": "https://cloud.loupe.care"},
+        headers={**headers, "Origin": "https://evil.example"},
     )
     assert reg_opts.status_code == 200
     reg_body = reg_opts.json()
-    assert reg_body["options"]["rp"]["id"] == "cloud.loupe.care"
+    assert reg_body["options"]["rp"]["id"] == "localhost"
     challenge_id = reg_body["challenge_id"]
 
     cred_id_bytes = b"test-passkey-credential-id-001"
