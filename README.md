@@ -158,3 +158,7 @@ loupe-server/
 | [`Loupe-care/loupe-core`](https://github.com/Loupe-care/loupe-core) | Open-source linear 4×4 RGB-IR imaging pipeline & worker |
 | [`Loupe-care/loupe-app`](https://github.com/Loupe-care/loupe-app) | Cross-platform Desktop + Mobile client (Tauri v2 + `loupe-client-core`) |
 | [loupe.care](https://loupe.care) | Product overview, documentation, and downloads |
+
+## License & Trademarks
+
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE). Use of the **Loupe** name and logos is governed by [`TRADEMARKS.md`](TRADEMARKS.md).
