@@ -1,12 +1,7 @@
 -- Loupe — PostgreSQL Schema (v1)
--- Part 1: Open-Source `loupe-server` Core (runs on both Loupe Cloud & Self-Hosted)
--- Part 2: Loupe Platform Ops & Commerce (enabled only on Loupe Cloud)
+-- Open-Source `loupe-server` Core (runs on both Loupe Cloud & Self-Hosted)
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-
--- ============================================================================
--- PART 1: OPEN-SOURCE LOUPE SERVER CORE
--- ============================================================================
 
 CREATE TABLE users (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -14,10 +9,6 @@ CREATE TABLE users (
     password_hash       TEXT NOT NULL,
     display_name        TEXT,
     role                TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin', 'factory')),
-    -- Billing / AI entitlements (unused in self-hosted mode unless AI-only key is set)
-    stripe_customer_id  TEXT UNIQUE,
-    subscription_tier   TEXT NOT NULL DEFAULT 'free' CHECK (subscription_tier IN ('free', 'cloud_pro', 'ai_only')),
-    subscription_status TEXT NOT NULL DEFAULT 'none',
     totp_secret         TEXT,
     totp_enabled        BOOLEAN NOT NULL DEFAULT FALSE,
     totp_backup_codes_json JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -150,54 +141,3 @@ CREATE TABLE jobs (
 );
 
 CREATE INDEX idx_jobs_poll ON jobs(status, run_after) WHERE status = 'queued';
-
--- ============================================================================
--- PART 2: LOUPE PLATFORM OPS & COMMERCE (Proprietary Cloud Only)
--- ============================================================================
-
-CREATE TABLE orders (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id                 UUID REFERENCES users(id) ON DELETE SET NULL,
-    stripe_checkout_id      TEXT UNIQUE,
-    stripe_invoice_id       TEXT UNIQUE,
-    customer_email          TEXT NOT NULL,
-    customer_name           TEXT,
-    company_name            TEXT,
-    company_vat_id          TEXT,
-    shipping_address_json   JSONB NOT NULL,
-    currency                TEXT NOT NULL DEFAULT 'EUR',
-    amount_total_cents      INT NOT NULL,
-    status                  TEXT NOT NULL DEFAULT 'paid' CHECK (
-        status IN ('pending', 'paid', 'packed', 'shipped', 'delivered', 'refunded', 'cancelled')
-    ),
-    carrier                 TEXT,
-    tracking_number         TEXT,
-    shipped_at              TIMESTAMPTZ,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE order_items (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    order_id                UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    sku                     TEXT NOT NULL,             -- e.g. 'LOUPE-V1-STD'
-    quantity                INT NOT NULL DEFAULT 1,
-    device_id               UUID REFERENCES devices(id) ON DELETE SET NULL -- Scanned at packing
-);
-
-CREATE TABLE rmas (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id                 UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    order_id                UUID REFERENCES orders(id) ON DELETE SET NULL,
-    device_id               UUID NOT NULL REFERENCES devices(id) ON DELETE RESTRICT,
-    replacement_device_id   UUID REFERENCES devices(id) ON DELETE SET NULL,
-    reason                  TEXT NOT NULL,
-    status                  TEXT NOT NULL DEFAULT 'requested' CHECK (
-        status IN ('requested', 'approved', 'label_sent', 'received', 'inspected', 'refunded', 'replaced', 'rejected')
-    ),
-    return_tracking_number  TEXT,
-    stripe_refund_id        TEXT,
-    inspection_notes        TEXT,
-    created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
-);

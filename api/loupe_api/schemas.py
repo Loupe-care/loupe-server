@@ -23,7 +23,6 @@ class CapabilitiesResponse(BaseModel):
     storage_mode: Literal["local", "s3"]
     ai_feedback_enabled: bool
     registration_open: bool
-    ops_enabled: bool = False
 
 
 # ============================================================================
@@ -54,8 +53,6 @@ class UserResponse(BaseModel):
     email: str
     display_name: str | None
     role: str
-    subscription_tier: str
-    subscription_status: str
     created_at: datetime
 
 
@@ -274,117 +271,3 @@ class AnalysisResultResponse(BaseModel):
 class CaptureResultsResponse(BaseModel):
     capture: CaptureResponse
     results: list[AnalysisResultResponse]
-
-
-# ============================================================================
-# Ops & Commerce (ENABLE_OPS_MODULE=true)
-# ============================================================================
-
-
-class FactoryRegisterRequest(BaseModel):
-    device_cert: dict[str, Any]
-    batch_id: str | None = None
-    qc_passed: bool = True
-    firmware_version: str | None = None
-    lcal_storage_key: str | None = None
-
-
-class OrderItemResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    sku: str
-    quantity: int
-    device_id: uuid.UUID | None
-
-
-class OrderResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    user_id: uuid.UUID | None
-    stripe_checkout_id: str | None
-    stripe_invoice_id: str | None
-    customer_email: str
-    customer_name: str | None
-    company_name: str | None
-    company_vat_id: str | None
-    shipping_address_json: dict[str, Any]
-    currency: str
-    amount_total_cents: int
-    status: str
-    carrier: str | None
-    tracking_number: str | None
-    shipped_at: datetime | None
-    created_at: datetime
-    items: list[OrderItemResponse] = []
-
-
-class PackOrderRequest(BaseModel):
-    serial_number: str
-    order_item_id: uuid.UUID | None = None
-
-
-class ShipOrderRequest(BaseModel):
-    carrier: str = Field(min_length=1, max_length=64)
-    tracking_number: str = Field(min_length=1, max_length=128)
-
-
-class RMACreateRequest(BaseModel):
-    user_id: uuid.UUID
-    device_serial: str
-    order_id: uuid.UUID | None = None
-    reason: str = Field(min_length=3, max_length=500)
-
-
-class RMATransitionRequest(BaseModel):
-    target_status: Literal[
-        "approved",
-        "label_sent",
-        "received",
-        "inspected",
-        "refunded",
-        "replaced",
-        "rejected",
-    ]
-    return_tracking_number: str | None = None
-    inspection_notes: str | None = None
-    stripe_refund_id: str | None = None
-    refurbishable: bool = False
-    replacement_serial: str | None = None
-
-
-class RMAResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    user_id: uuid.UUID
-    order_id: uuid.UUID | None
-    device_id: uuid.UUID
-    replacement_device_id: uuid.UUID | None
-    reason: str
-    status: str
-    return_tracking_number: str | None
-    stripe_refund_id: str | None
-    inspection_notes: str | None
-    created_at: datetime
-    updated_at: datetime
-
-
-class CustomerLookupResponse(BaseModel):
-    user: UserResponse | None
-    devices: list[DeviceResponse]
-    orders: list[OrderResponse]
-    rmas: list[RMAResponse]
-
-
-class CheckoutSessionRequest(BaseModel):
-    kind: Literal["hardware", "subscription", "ai_only"] = "hardware"
-    currency: Literal["EUR", "USD"] = "EUR"
-    quantity: int = Field(default=1, ge=1, le=50)
-    success_url: str | None = None
-    cancel_url: str | None = None
-
-
-class PortalSessionRequest(BaseModel):
-    return_url: str | None = None

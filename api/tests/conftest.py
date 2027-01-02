@@ -178,8 +178,6 @@ def _build_test_app(
     tmp_path: Path,
     ca_pub_b64: str,
     *,
-    enable_ops: bool = False,
-    stripe_webhook_secret: str = "whsec_test_secret",
     registration_open: bool = True,
     ai_base_url: str = "",
 ):
@@ -189,9 +187,6 @@ def _build_test_app(
         FACTORY_CA_PUBKEY_B64=ca_pub_b64,
         STORAGE_DRIVER="local",
         LOCAL_STORAGE_DIR=str(tmp_path / "storage"),
-        ENABLE_OPS_MODULE=enable_ops,
-        STRIPE_WEBHOOK_SECRET=stripe_webhook_secret,
-        STRIPE_API_KEY="sk_test_dummy",
         REGISTRATION_OPEN=registration_open,
         AI_BASE_URL=ai_base_url,
     )
@@ -205,7 +200,7 @@ def _build_test_app(
 @pytest.fixture
 def app_core(tmp_path: Path, factory_ca_keypair):
     _, _, pub_b64 = factory_ca_keypair
-    return _build_test_app(tmp_path, pub_b64, enable_ops=False)
+    return _build_test_app(tmp_path, pub_b64)
 
 
 @pytest.fixture

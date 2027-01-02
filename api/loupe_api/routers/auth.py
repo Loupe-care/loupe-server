@@ -17,8 +17,6 @@ from loupe_api.db import (
     Capture,
     Device,
     DeviceChallenge,
-    Order,
-    RMA,
     User,
     UserPasskey,
     WebAuthnChallenge,
@@ -373,6 +371,7 @@ def me(current_user: User = Depends(get_current_user)) -> UserResponse:
 
 @router.get("/me/export")
 def export_my_data(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> JSONResponse:
@@ -392,11 +391,6 @@ def export_my_data(
         .options(selectinload(Capture.analysis_results))
         .where(Capture.user_id == current_user.id)
         .order_by(Capture.captured_at_utc.asc())
-    ).all()
-    orders = db.scalars(
-        select(Order)
-        .where(Order.user_id == current_user.id)
-        .order_by(Order.created_at.asc())
     ).all()
 
     payload: dict[str, Any] = {
@@ -451,19 +445,10 @@ def export_my_data(
             }
             for c in captures
         ],
-        "orders": [
-            {
-                "id": str(o.id),
-                "status": o.status,
-                "currency": o.currency,
-                "amount_total_cents": o.amount_total_cents,
-                "carrier": o.carrier,
-                "tracking_number": o.tracking_number,
-                "created_at": o.created_at.isoformat(),
-            }
-            for o in orders
-        ],
     }
+
+    for hook in getattr(request.app.state, "account_export_hooks", ()):
+        hook(db, current_user.id, payload)
 
     return JSONResponse(
         content=payload,
@@ -488,15 +473,8 @@ def delete_my_account(
                 detail="Invalid password",
             )
 
-    rmas = db.scalars(select(RMA).where(RMA.user_id == current_user.id)).all()
-    open_rmas = [
-        r for r in rmas if r.status not in ("refunded", "replaced", "rejected")
-    ]
-    if open_rmas:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete account while an RMA is still open. Contact support@loupe.care.",
-        )
+    for hook in getattr(request.app.state, "account_pre_delete_hooks", ()):
+        hook(db, current_user.id)
 
     captures = db.scalars(
         select(Capture)
@@ -522,13 +500,8 @@ def delete_my_account(
         device.claimed_at = None
         device.nickname = None
 
-    # Detach commercial order records (accounting retention)
-    orders = db.scalars(select(Order).where(Order.user_id == current_user.id)).all()
-    for order in orders:
-        order.user_id = None
-
-    for rma in rmas:
-        db.delete(rma)
+    for hook in getattr(request.app.state, "account_on_delete_hooks", ()):
+        hook(db, current_user.id)
 
     for capture in captures:
         db.delete(capture)

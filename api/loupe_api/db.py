@@ -90,10 +90,6 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('user', 'admin', 'factory')", name="ck_users_role"),
-        CheckConstraint(
-            "subscription_tier IN ('free', 'cloud_pro', 'ai_only')",
-            name="ck_users_subscription_tier",
-        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
@@ -101,15 +97,6 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default="user")
-    stripe_customer_id: Mapped[str | None] = mapped_column(
-        Text, nullable=True, unique=True
-    )
-    subscription_tier: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="free"
-    )
-    subscription_status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="none"
-    )
     totp_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     totp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     totp_backup_codes_json: Mapped[list[str]] = mapped_column(
@@ -373,109 +360,6 @@ class Job(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
-    )
-
-
-# ============================================================================
-# PART 2: LOUPE PLATFORM OPS & COMMERCE (Proprietary Cloud Only)
-# ============================================================================
-
-
-class Order(Base):
-    __tablename__ = "orders"
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('pending', 'paid', 'packed', 'shipped', 'delivered', 'refunded', 'cancelled')",
-            name="ck_orders_status",
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID | None] = mapped_column(
-        GUID(), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
-    )
-    stripe_checkout_id: Mapped[str | None] = mapped_column(
-        Text, nullable=True, unique=True
-    )
-    stripe_invoice_id: Mapped[str | None] = mapped_column(
-        Text, nullable=True, unique=True
-    )
-    customer_email: Mapped[str] = mapped_column(Text, nullable=False)
-    customer_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    company_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    company_vat_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    shipping_address_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONType(), nullable=False, default=dict
-    )
-    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="EUR")
-    amount_total_cents: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="paid")
-    carrier: Mapped[str | None] = mapped_column(Text, nullable=True)
-    tracking_number: Mapped[str | None] = mapped_column(Text, nullable=True)
-    shipped_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
-    )
-
-    items: Mapped[list[OrderItem]] = relationship(
-        "OrderItem", back_populates="order", cascade="all, delete-orphan"
-    )
-
-
-class OrderItem(Base):
-    __tablename__ = "order_items"
-
-    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
-    order_id: Mapped[uuid.UUID] = mapped_column(
-        GUID(), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
-    )
-    sku: Mapped[str] = mapped_column(Text, nullable=False)
-    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    device_id: Mapped[uuid.UUID | None] = mapped_column(
-        GUID(), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
-    )
-
-    order: Mapped[Order] = relationship("Order", back_populates="items")
-    device: Mapped[Device | None] = relationship("Device")
-
-
-class RMA(Base):
-    __tablename__ = "rmas"
-    __table_args__ = (
-        CheckConstraint(
-            "status IN ('requested', 'approved', 'label_sent', 'received', 'inspected', 'refunded', 'replaced', 'rejected')",
-            name="ck_rmas_status",
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        GUID(), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
-    )
-    order_id: Mapped[uuid.UUID | None] = mapped_column(
-        GUID(), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True
-    )
-    device_id: Mapped[uuid.UUID] = mapped_column(
-        GUID(), ForeignKey("devices.id", ondelete="RESTRICT"), nullable=False
-    )
-    replacement_device_id: Mapped[uuid.UUID | None] = mapped_column(
-        GUID(), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
-    )
-    reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="requested")
-    return_tracking_number: Mapped[str | None] = mapped_column(Text, nullable=True)
-    stripe_refund_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    inspection_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
 
 

@@ -27,5 +27,4 @@ def capabilities(
         storage_mode=settings.storage_driver,
         ai_feedback_enabled=settings.ai_feedback_enabled,
         registration_open=settings.registration_open,
-        ops_enabled=settings.enable_ops_module,
     )

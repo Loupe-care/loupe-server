@@ -215,7 +215,6 @@ def test_self_hosted_default_factory_ca_claim_and_capture_upload(tmp_path, monke
         FACTORY_CA_PUBKEY_PEM="",
         STORAGE_DRIVER="local",
         LOCAL_STORAGE_DIR=str(tmp_path / "selfhost_storage"),
-        ENABLE_OPS_MODULE=False,
     )
     engine = build_engine(settings.database_url)
     Base.metadata.create_all(bind=engine)

@@ -80,28 +80,6 @@ class Settings(BaseSettings):
     ai_model: str = Field(default="gpt-4o-mini", alias="AI_MODEL")
     ai_timeout_seconds: float = Field(default=30.0, alias="AI_TIMEOUT_SECONDS")
 
-    # Loupe Platform Ops & Commerce Module (proprietary / cloud-only)
-    enable_ops_module: bool = Field(default=False, alias="ENABLE_OPS_MODULE")
-    stripe_api_key: str = Field(default="", alias="STRIPE_API_KEY")
-    stripe_webhook_secret: str = Field(default="", alias="STRIPE_WEBHOOK_SECRET")
-    stripe_hardware_price_id: str = Field(
-        default="price_loupe_v1_std_eur", alias="STRIPE_HARDWARE_PRICE_ID"
-    )
-    stripe_hardware_price_id_usd: str = Field(
-        default="price_loupe_v1_std_usd", alias="STRIPE_HARDWARE_PRICE_ID_USD"
-    )
-    stripe_pro_price_id: str = Field(
-        default="price_cloud_pro_monthly_eur", alias="STRIPE_PRO_PRICE_ID"
-    )
-    stripe_pro_price_id_usd: str = Field(
-        default="price_cloud_pro_monthly_usd", alias="STRIPE_PRO_PRICE_ID_USD"
-    )
-    stripe_ai_only_price_id: str = Field(
-        default="price_ai_only_monthly_eur", alias="STRIPE_AI_ONLY_PRICE_ID"
-    )
-    stripe_ai_only_price_id_usd: str = Field(
-        default="price_ai_only_monthly_usd", alias="STRIPE_AI_ONLY_PRICE_ID_USD"
-    )
     app_base_url: str = Field(default="http://localhost:8080", alias="APP_BASE_URL")
     webauthn_rp_id: str = Field(default="", alias="WEBAUTHN_RP_ID")
     webauthn_rp_name: str = Field(default="Loupe", alias="WEBAUTHN_RP_NAME")

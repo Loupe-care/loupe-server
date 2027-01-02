@@ -18,11 +18,7 @@ def test_healthz_and_capabilities_core(client: TestClient):
     assert data["storage_mode"] == "local"
     assert data["ai_feedback_enabled"] is False
     assert data["registration_open"] is True
-    assert data["ops_enabled"] is False
-
-    # Ops routes must NOT be mounted when ENABLE_OPS_MODULE=false
-    assert client.get("/admin").status_code == 404
-    assert client.get("/api/v1/admin/orders").status_code == 404
+    assert "ops_enabled" not in data
 
 
 def test_register_login_refresh_and_me(client: TestClient):
