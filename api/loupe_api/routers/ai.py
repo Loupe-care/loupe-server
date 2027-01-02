@@ -24,7 +24,7 @@ COSMETIC_DISCLAIMER = (
 )
 
 SYSTEM_PROMPT = (
-    "You are Loupe's cosmetic skin appearance assistant. "
+    "You are Artaria Loupe's cosmetic skin appearance assistant. "
     "Provide concise, practical, cosmetic-appearance observations and gentle skincare "
     "routine suggestions based strictly on the provided numeric metrics and trends. "
     "Never diagnose diseases, prescribe medications, or make medical claims. "

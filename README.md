@@ -1,6 +1,6 @@
 # loupe-server
 
-Open-source, self-hostable backend for **Loupe** — built with **FastAPI**, **PostgreSQL 16**, **Caddy 2**, and the [`loupe-core`](https://github.com/Loupe-care/loupe-core) background worker.
+Open-source, self-hostable backend for **Artaria Loupe** — built with **FastAPI**, **PostgreSQL 16**, **Caddy 2**, and the [`loupe-core`](https://github.com/Loupe-care/loupe-core) background worker.
 
 `loupe-server` powers both **Loupe Cloud** (`https://cloud.loupe.care`) and self-hosted deployments. Because [`loupe-app`](https://github.com/Loupe-care/loupe-app) supports Bitwarden-style custom Server URLs, any user can run this stack on their own hardware with zero third-party SaaS dependencies.
 
@@ -161,4 +161,4 @@ loupe-server/
 
 ## License & Trademarks
 
-Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE). Use of the **Loupe** name and logos is governed by [`TRADEMARKS.md`](TRADEMARKS.md).
+Licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE). Use of the **Artaria** and **Artaria Loupe** names and logos is governed by [`TRADEMARKS.md`](TRADEMARKS.md).

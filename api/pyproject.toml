@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "loupe-server"
 version = "1.0.0"
-description = "Open-source backend API for Loupe"
+description = "Open-source backend API for Artaria Loupe"
 readme = "README.md"
 license = { text = "AGPL-3.0-only" }
 requires-python = ">=3.11"
