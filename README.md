@@ -65,7 +65,6 @@ All settings are configured via environment variables (see `.env.example`):
 | `S3_SECRET_KEY` | *(empty)* | S3 / MinIO secret key. |
 | `FACTORY_CA_PUBKEY_B64` | *(empty)* | Optional base64 override for the Loupe Factory Root CA Ed25519 public key. |
 | `FACTORY_CA_PUBKEY_PEM` | *(empty)* | Optional PEM override for the Loupe Factory Root CA Ed25519 public key. |
-| `ENABLE_OPS_MODULE` | `false` | Enables optional commerce/ops routes (Stripe billing, `/api/v1/admin/*`, `/admin`). Leave `false` for self-hosting. |
 | `AI_BASE_URL` | *(empty)* | Optional OpenAI-compatible AI Feedback endpoint (e.g., `https://ai.loupe.care/v1` or local Ollama/vLLM). Leave blank for 100% offline operation. |
 | `AI_API_KEY` | *(empty)* | Optional Bearer key for `AI_BASE_URL`. |
 | `SMTP_HOST` | *(empty)* | Optional SMTP server hostname for transactional email. |
@@ -105,14 +104,6 @@ FastAPI automatically exposes interactive OpenAPI docs at `/docs` when running.
 | Captures | `GET` | `/api/v1/captures` | List uploaded captures. |
 | Captures | `GET` | `/api/v1/captures/{capture_id}/results` | Retrieve reconstructed metrics, previews, and job status. |
 
-### Optional Ops & Commerce Module (`ENABLE_OPS_MODULE=true`)
-
-Disabled by default for self-hosted deployments. When enabled, mounts:
-
-- Billing: `POST /api/v1/billing/checkout`, `POST /api/v1/billing/portal`, `POST /api/v1/stripe/webhook`
-- Admin API (`/api/v1/admin`): `orders`, `orders/export-csv`, `orders/{order_id}/pack`, `orders/{order_id}/ship`, `rmas`, `rmas/{rma_id}/transition`, `customer-lookup`
-- Admin UI: `GET /admin`
-
 ---
 
 ## Local Development & Testing
@@ -130,12 +121,6 @@ Run the API with hot reload:
 
 ```bash
 .venv/bin/uvicorn loupe_api.main:app --host 0.0.0.0 --port 8080 --reload
-```
-
-To enable the optional ops/commerce routes locally:
-
-```bash
-ENABLE_OPS_MODULE=true .venv/bin/uvicorn loupe_api.main:app --port 8080
 ```
 
 ---
@@ -160,7 +145,7 @@ loupe-server/
     │   ├── schemas.py        # Pydantic request/response schemas
     │   ├── security.py       # Argon2 password hashing & JWT auth
     │   ├── storage.py        # Local disk & S3 storage backends
-    │   └── routers/          # Core routers + feature-flagged ops/ routers
+    │   └── routers/          # Core API routers (system, auth, devices, captures, ai)
     └── tests/                # API test suite
 ```
 

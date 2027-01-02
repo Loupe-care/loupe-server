@@ -56,8 +56,6 @@ services:
       # (set only to override for local dev or custom-provisioned hardware)
       FACTORY_CA_PUBKEY_B64: ${FACTORY_CA_PUBKEY_B64:-}
       FACTORY_CA_PUBKEY_PEM: ${FACTORY_CA_PUBKEY_PEM:-}
-      # Optional Loupe Ops & Commerce module (false for self-hosted)
-      ENABLE_OPS_MODULE: ${ENABLE_OPS_MODULE:-false}
       # Optional AI Feedback (leave blank for 100% offline/local operation)
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}

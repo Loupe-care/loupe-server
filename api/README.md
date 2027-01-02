@@ -15,9 +15,3 @@ Run server locally:
 ```bash
 .venv/bin/uvicorn loupe_api.main:app --host 0.0.0.0 --port 8080 --reload
 ```
-
-Enable Loupe Platform Ops & Commerce module:
-
-```bash
-ENABLE_OPS_MODULE=true .venv/bin/uvicorn loupe_api.main:app --port 8080
-```

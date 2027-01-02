@@ -214,18 +214,6 @@ def client(app_core):
         yield c
 
 
-@pytest.fixture
-def app_ops(tmp_path: Path, factory_ca_keypair):
-    _, _, pub_b64 = factory_ca_keypair
-    return _build_test_app(tmp_path, pub_b64, enable_ops=True)
-
-
-@pytest.fixture
-def ops_client(app_ops):
-    with TestClient(app_ops) as c:
-        yield c
-
-
 def create_user_with_role(app, *, email: str, password: str, role: str) -> User:
     session = app.state.session_factory()
     try:

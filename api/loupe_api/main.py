@@ -63,14 +63,6 @@ def create_app(
     app.include_router(captures.router)
     app.include_router(ai.router)
 
-    # Proprietary Loupe Ops & Commerce module (feature-flagged)
-    if cfg.enable_ops_module:
-        from loupe_api.routers.ops import admin_api, admin_ui, stripe_routes
-
-        app.include_router(stripe_routes.router)
-        app.include_router(admin_api.router)
-        app.include_router(admin_ui.router)
-
     return app
 
 
